@@ -4,9 +4,14 @@ on:
   push:
     branches:    
       - master
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
     - uses: actions/checkout@v3
     - uses: ammaraskar/sphinx-action@master
