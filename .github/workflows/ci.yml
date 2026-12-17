@@ -76,6 +76,7 @@ jobs:
       with:
         file: coverage.xml
         format: cobertura
+        base-path: snowplow_tracker
         flag-name: python-${{ matrix.python-version }}
         parallel: true
 
