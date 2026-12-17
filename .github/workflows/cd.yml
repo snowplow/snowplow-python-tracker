@@ -5,114 +5,89 @@ on:
     tags:
     - '*.*.*'
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
-  version_check:
-    runs-on: ubuntu-latest
-    outputs:
-      v_tracker: ${{ steps.version.outputs.PYTHON_TRACKER_VERSION}}
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
-
-    - name: Setup Python
-      uses: actions/setup-python@v4
-
-    - name: Get tag and tracker versions
-      id: version
-      run: |
-        echo "TAG_VERSION=${GITHUB_REF#refs/*/}" >> $GITHUB_OUTPUT
-        echo "PYTHON_TRACKER_VERSION=$(python setup.py --version)" >> $GITHUB_OUTPUT
-
-    - name: Fail if version mismatch
-      if: ${{ steps.version.outputs.TAG_VERSION != steps.version.outputs.PYTHON_TRACKER_VERSION }}
-      run: |
-        echo "Tag version (${{ steps.version.outputs.TAG_VERSION }}) doesn't match version in project (${{ steps.version.outputs.PYTHON_TRACKER_VERSION }})"
-        exit 1
-
   build:
-    needs: ["version_check"]
-    runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        python-version: [3.8]
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
-
-    - name: Setup Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: ${{ matrix.python-version }}
-
-    - name: Pin pip version
-      run: |
-        echo "pip_v=pip" >> $GITHUB_ENV
-
-    - name: Build
-      run: |
-        python -m pip install --upgrade "${{ env.pip_v }}" setuptools wheel
-        python setup.py sdist bdist_wheel
-
-    - name: Upload artifacts
-      uses: actions/upload-artifact@v4
-      with:
-        name: distfiles_${{ github.run_id }}
-        path: dist
-
-  publish:
-    needs: ["build"]
-    runs-on: ubuntu-latest
-
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v3
-
-    - name: Setup Python
-      uses: actions/setup-python@v4
-      with:
-        python-version: '3.x'
-
-    - name: Download artifacts
-      uses: actions/download-artifact@v4
-      with:
-        name: distfiles_${{ github.run_id }}
-        path: ${{ github.workspace }}/dist
-
-    - name: Twine check
-      run: |
-        python -m pip install --upgrade pip twine
-        twine check ${{ github.workspace }}/dist/*
-
-    - name: Publish to PyPI
-      uses: pypa/gh-action-pypi-publish@v1.4.2
-      with:
-        user: __token__
-        password: ${{ secrets.PYPI_TOKEN }}
-        packages_dir: ${{ github.workspace }}/dist/
-        verbose: true
-
-  release:
-    needs: ["publish", "version_check"]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v3
-
-    - name: Release
-      uses: softprops/action-gh-release@v1
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        tag_name: ${{ github.ref }}
-        name: Version ${{ needs.version_check.outputs.v_tracker }}
-        draft: false
-        prerelease: ${{ contains(needs.version_check.outputs.v_tracker, 'rc') }}
+        persist-credentials: false
+
+    - name: Setup Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.13"
+
+    - name: Install build tools
+      run: python -m pip install setuptools==84.2.1 wheel==0.48.0 twine==7.0.0
+
+    - name: Check that the tag matches the package version
+      id: version
+      run: |
+        version=$(python setup.py --version)
+        if [ "$version" != "$GITHUB_REF_NAME" ]; then
+          echo "::error::Tag $GITHUB_REF_NAME does not match version $version in setup.py"
+          exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    - name: Build
+      run: python setup.py sdist bdist_wheel
+
+    - name: Twine check
+      run: twine check --strict dist/*
+
+    - name: Upload artifacts
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: dist
+        path: dist/
+        if-no-files-found: error
+
+  # No checkout or installs here: this job can publish to PyPI.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      url: https://pypi.org/project/snowplow-tracker/${{ needs.build.outputs.version }}/
+    permissions:
+      id-token: write # for PyPI trusted publishing
+
+    steps:
+    - name: Download artifacts
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: dist
+        path: dist/
+
+    - name: Publish to PyPI
+      uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  release:
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to create the GitHub release
+
+    steps:
+    - name: Create release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        VERSION: ${{ needs.build.outputs.version }}
+        PRERELEASE: ${{ contains(needs.build.outputs.version, 'rc') }}
+      run: |
+        gh release create "$GITHUB_REF_NAME" \
+          --verify-tag \
+          --title "Version $VERSION" \
+          --notes "" \
+          --prerelease="$PRERELEASE"
