@@ -1,3 +1,8 @@
+Version 1.1.1 (2026-12-17)
+--------------------------
+Publish to PyPI through trusted publishing (#389)
+Bump pytest, setuptools and gevent in tests, docs and examples
+
 Version 1.1.0 (2025-02-20)
 --------------------------
 Bump Ubuntu Version in GH Actions (#375)

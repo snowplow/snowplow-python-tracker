@@ -6,9 +6,8 @@ sphinx_minipres==0.2.1
 sphinx_tabs==3.4.5
 
 sphinx_togglebutton==0.3.2
-# Transitive dependency of togglebutton causing:
-# https://security.snyk.io/vuln/SNYK-PYTHON-SETUPTOOLS-7448482
-setuptools==70.0.0
+# Transitive dependency of togglebutton, pinned for its security fixes.
+setuptools==84.2.1
 
 sphinx-autobuild==2021.3.14
 myst_nb>0.8.3
