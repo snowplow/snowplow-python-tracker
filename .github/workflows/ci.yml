@@ -6,9 +6,13 @@ on:
       - master
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    # ubuntu-latest no longer offers Python 3.8 and 3.9.
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
@@ -23,10 +27,12 @@ jobs:
 
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Setup Python ${{ matrix.python-version }}
-      uses: actions/setup-python@v5
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: ${{ matrix.python-version }}
 
@@ -66,8 +72,12 @@ jobs:
         python snowplow_app.py "localhost:9090"
 
     - name: Coveralls
-      uses: AndreMiras/coveralls-python-action@develop
+      uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
       with:
+        file: coverage.xml
+        format: cobertura
+        base-path: snowplow_tracker
+        flag-name: python-${{ matrix.python-version }}
         parallel: true
 
   coveralls_finish:
@@ -76,6 +86,6 @@ jobs:
 
     steps:
     - name: Coveralls finished
-      uses: AndreMiras/coveralls-python-action@develop
+      uses: coverallsapp/github-action@8d6379e14d29928660c4ba802d8e85393440b329 # v2.3.8
       with:
         parallel-finished: true

@@ -71,6 +71,17 @@ We require outside contributors to sign a Contributor license agreement (or CLA)
 You can find more information on the topic in [the dedicated wiki page](https://docs.snowplow.io/docs/contributing/contributor-license-agreement/).  
 The @snowplowcla bot will guide you through the process.
 
+## Releasing
+
+These steps are for maintainers.
+
+1. On a `release/x.y.z` branch, set the version in `setup.py`, `snowplow_tracker/_version.py` and `docs/source/conf.py`, and add the changes to `CHANGES.txt`.
+2. Open a pull request, get it reviewed and merge it into `master`.
+3. Push a tag with exactly the same version, for example `1.2.0`, on the merged commit.
+4. Ask another maintainer to approve the `release` environment in the [Deploy workflow](https://github.com/snowplow/snowplow-python-tracker/actions/workflows/cd.yml) run. You can't approve your own release.
+
+The workflow then publishes to PyPI through [trusted publishing](https://docs.pypi.org/trusted-publishers/) and creates the GitHub release.
+
 ## Getting in touch
 
 ### Community support requests
