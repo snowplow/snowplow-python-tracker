@@ -20,7 +20,7 @@ import time
 import threading
 import requests
 import random
-from typing import Optional, Union, Tuple, Dict, cast, Callable
+from typing import Optional, Union, Tuple, Dict, Iterable, List, cast, Callable
 from queue import Queue
 
 from snowplow_tracker.self_describing_json import SelfDescribingJson
@@ -320,38 +320,41 @@ class Emitter(EmitterProtocol):
             logger.info("Attempting to send %s events" % len(evts))
 
             Emitter.attach_sent_timestamp(evts)
-            success_events = []
-            failure_events = []
-
+            responses: Iterable[Tuple[int, PayloadDictList]]
             if self.method == "post":
                 data = SelfDescribingJson(PAYLOAD_DATA_SCHEMA, evts).to_string()
-                status_code = self.http_post(data)
-                request_succeeded = Emitter.is_good_status_code(status_code)
-                if request_succeeded:
-                    success_events += evts
+                responses = [(self.http_post(data), evts)]
+            else:
+                responses = ((self.http_get(evt), [evt]) for evt in evts)
+
+            success_events: PayloadDictList = []
+            failures: List[Tuple[int, PayloadDictList]] = []
+            for status_code, events in responses:
+                if Emitter.is_good_status_code(status_code):
+                    success_events.extend(events)
                 else:
-                    failure_events += evts
-
-            elif self.method == "get":
-                for evt in evts:
-                    status_code = self.http_get(evt)
-                    request_succeeded = Emitter.is_good_status_code(status_code)
-
-                    if request_succeeded:
-                        success_events += [evt]
-                    else:
-                        failure_events += [evt]
+                    failures.append((status_code, events))
 
             if self.on_success is not None and len(success_events) > 0:
                 self.on_success(success_events)
-            if self.on_failure is not None and len(failure_events) > 0:
+            if self.on_failure is not None and failures:
+                failure_events = [event for _, events in failures for event in events]
                 self.on_failure(len(success_events), failure_events)
 
-            if self._should_retry(status_code):
+            completed_events = success_events.copy()
+            retry_events: PayloadDictList = []
+            for status_code, events in failures:
+                if self._should_retry(status_code):
+                    retry_events.extend(events)
+                else:
+                    completed_events.extend(events)
+
+            if completed_events:
+                self.event_store.cleanup(completed_events, False)
+            if retry_events:
                 self._set_retry_delay()
-                self._retry_failed_events(failure_events)
+                self._retry_failed_events(retry_events)
             else:
-                self.event_store.cleanup(success_events, False)
                 self._reset_retry_delay()
         else:
             logger.info("Skipping flush since buffer is empty")
