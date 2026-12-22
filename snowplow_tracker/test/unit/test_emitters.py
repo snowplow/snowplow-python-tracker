@@ -502,6 +502,37 @@ class TestEmitters(unittest.TestCase):
         mok_success.assert_called_with(evBuffer)
 
     @mock.patch("snowplow_tracker.Emitter.http_get")
+    def test_send_events_get_retries_only_events_with_retryable_responses(
+        self, http_get: Any
+    ) -> None:
+        cases = (
+            ((503, 200), {}, [0]),
+            ((400, 503), {}, [1]),
+            ((400, 503, 200), {400: True, 503: False}, [0]),
+        )
+
+        for statuses, custom_retry_codes, retry_indices in cases:
+            with self.subTest(statuses=statuses, custom_retry_codes=custom_retry_codes):
+                emitter = Emitter(
+                    "0.0.0.0",
+                    method="get",
+                    batch_size=len(statuses),
+                    custom_retry_codes=custom_retry_codes,
+                )
+                events = [{"eid": str(index)} for index in range(len(statuses))]
+                http_get.side_effect = statuses
+
+                with mock.patch.object(emitter.retry_timer, "start") as start_retry:
+                    for event in events:
+                        emitter.input(event)
+
+                self.assertEqual(
+                    emitter.event_store.get_events_batch(),
+                    [events[index] for index in retry_indices],
+                )
+                start_retry.assert_called_once()
+
+    @mock.patch("snowplow_tracker.Emitter.http_get")
     def test_send_events_get_no_retry(self, mok_http_get: Any) -> None:
         mok_http_get.side_effect = mocked_http_response_failure
         mok_success = mock.Mock(return_value="success mocked")
